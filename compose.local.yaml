@@ -37,6 +37,7 @@ services:
 
   postgres:
     image: postgres:17-alpine
+    command: [postgres, -c, wal_level=replica, -c, max_wal_senders=10, -c, max_replication_slots=2, -c, max_slot_wal_keep_size=512MB, -c, hba_file=/replication/pg_hba.conf]
     environment:
       POSTGRES_USER: postgres
       POSTGRES_DB: postgres
@@ -50,11 +51,47 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./docker/init-databases.sh:/docker-entrypoint-initdb.d/01-app-databases.sh:ro
+      - ./docker/replication/pg_hba.conf:/replication/pg_hba.conf:ro
     healthcheck:
       test: [CMD-SHELL, pg_isready -U postgres -d postgres]
       interval: 3s
       timeout: 3s
       retries: 20
+    restart: unless-stopped
+
+  replication-setup:
+    image: postgres:17-alpine
+    entrypoint: [/bin/sh, /replication/setup-primary.sh]
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: ${POSTGRES_ADMIN_PASSWORD:?set POSTGRES_ADMIN_PASSWORD}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?set REPLICATION_PASSWORD}
+    volumes:
+      - ./docker/replication:/replication:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres-replica:
+    image: postgres:17-alpine
+    entrypoint: [/bin/sh, /replication/start-replica.sh]
+    environment:
+      PGDATA: /var/lib/postgresql/replica/data
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?set REPLICATION_PASSWORD}
+    volumes:
+      - postgres-replica-data:/var/lib/postgresql/replica
+      - ./docker/replication:/replication:ro
+    depends_on:
+      replication-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD-SHELL, "psql -U postgres -d postgres -tAc 'SELECT pg_is_in_recovery()' | grep -qx t"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
     restart: unless-stopped
 
   inventory-migrate:
@@ -111,6 +148,8 @@ services:
       <<: *main-env
       REDIS_URL: redis://redis:6379
       PRODUCT_CACHE_TTL_SECONDS: ${PRODUCT_CACHE_TTL_SECONDS:-60}
+      DB_REPLICA_HOST: postgres-replica
+      DB_REPLICA_PORT: 5432
     ports: ['127.0.0.1:${API_PORT:-3000}:3000']
     depends_on:
       main-migrate:
@@ -119,7 +158,10 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      postgres-replica:
+        condition: service_started
     restart: unless-stopped
 
 volumes:
   postgres-data:
+  postgres-replica-data:

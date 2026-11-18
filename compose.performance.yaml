@@ -18,4 +18,11 @@ services:
       ORDERS_DURATION: ${ORDERS_DURATION:-30s}
       K6_MIN_ORDERS: ${K6_MIN_ORDERS:-1000}
       K6_LABEL: ${K6_LABEL:-before-small}
+      K6_CREATE_EMAIL: ${K6_CREATE_EMAIL:-perf.v1.customer001@example.com}
+      K6_CREATE_PASSWORD: ${K6_CREATE_PASSWORD:-}
+      CREATE_PRODUCT_IDS: ${CREATE_PRODUCT_IDS:-[]}
+      CREATE_RUN_ID: ${CREATE_RUN_ID:-}
+      CREATE_VUS: ${CREATE_VUS:-20}
+      CREATE_ITERATIONS: ${CREATE_ITERATIONS:-10}
+      CREATE_STOCK_RACE: ${CREATE_STOCK_RACE:-0}
     command: [run, --quiet, --no-color, /scripts/orders.k6.js]
