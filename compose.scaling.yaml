@@ -1,0 +1,123 @@
+# Apply together with compose.local.yaml. Both files use the existing DB volumes.
+x-distribution-proxy: &distribution-proxy
+  profiles: [tools]
+  image: nginx:1.28-alpine
+  entrypoint: [/bin/sh, /demo/start.sh]
+  volumes:
+    - ./docker/nginx/scaling.conf:/demo/scaling.conf:ro
+    - ./docker/nginx/distribution-demo.sh:/demo/start.sh:ro
+  healthcheck:
+    test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/__distribution-ready]
+    interval: 1s
+    timeout: 1s
+    retries: 10
+
+services:
+  api:
+    ports: !reset []
+    deploy:
+      replicas: 3
+    environment:
+      TRUST_PROXY_HOPS: '1'
+      EXPOSE_INSTANCE_ID: 'true'
+      WS_WEBSOCKET_ONLY: 'true'
+      RATE_LIMIT_REDIS_URL: redis://redis-limits:6379
+      # Allows the 500-request demonstration, while login retains its 5/min limit.
+      HTTP_RATE_LIMIT: ${SCALING_HTTP_RATE_LIMIT:-2000}
+    depends_on:
+      redis-limits:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+
+  worker:
+    deploy:
+      replicas: 3
+
+  redis-limits:
+    image: redis:8.8.4-alpine
+    command: [redis-server, --appendonly, 'yes', --maxmemory, 64mb, --maxmemory-policy, noeviction]
+    volumes:
+      - redis-limits-data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.28-alpine
+    ports: ['127.0.0.1:${API_PORT:-3000}:80']
+    volumes:
+      - ./docker/nginx/scaling.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/health]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  scaling-checks:
+    profiles: [tools]
+    build:
+      context: ../e-commerce
+      target: builder
+    image: ecommerce-scaling-checks
+    environment:
+      DEMO_PASSWORD: ${SCALING_DEMO_PASSWORD:-LocalPerf2026!Demo}
+      DEMO_EMAIL: ${SCALING_DEMO_EMAIL:-perf.v1.customer001@example.com}
+      DEMO_MANAGER_EMAIL: ${SCALING_DEMO_MANAGER_EMAIL:-perf.v1.manager@example.com}
+      RATE_LIMIT_REDIS_URL: redis://redis-limits:6379
+      RABBITMQ_URL: amqp://ecommerce:local-demo-only@rabbitmq:5672
+    volumes:
+      - ./scripts/scaling-probe.cjs:/app/scaling-probe.cjs:ro
+    entrypoint: [node, /app/scaling-probe.cjs]
+
+  k6-failover:
+    profiles: [tools]
+    image: grafana/k6:2.3.0
+    entrypoint: [/bin/sh, /scripts/run-failover.sh]
+    volumes:
+      - ./docker/k6/run-failover.sh:/scripts/run-failover.sh:ro
+      - ./scripts/scaling-failover.k6.mjs:/scripts/scaling-failover.k6.mjs:ro
+      - ./performance/scalability-results:/results
+    command: [/scripts/scaling-failover.k6.mjs]
+
+  nginx-demo-round-robin:
+    <<: *distribution-proxy
+    command: [round-robin]
+
+  nginx-demo-least-conn:
+    <<: *distribution-proxy
+    command: [least-conn]
+
+  nginx-demo-ip-hash:
+    <<: *distribution-proxy
+    command: [ip-hash]
+
+  k6-distribution:
+    profiles: [tools]
+    image: grafana/k6:2.3.0
+    depends_on:
+      nginx-demo-round-robin:
+        condition: service_healthy
+      nginx-demo-least-conn:
+        condition: service_healthy
+      nginx-demo-ip-hash:
+        condition: service_healthy
+    volumes:
+      - ./scripts/scaling-distribution.k6.mjs:/scripts/scaling-distribution.k6.mjs:ro
+      - ./performance/scalability-results:/results
+    command:
+      [run, --quiet, --no-color, --log-format, raw, --out, 'json=/results/k6-distribution.json', /scripts/scaling-distribution.k6.mjs]
+
+volumes:
+  redis-limits-data:

@@ -7,6 +7,10 @@
   "license": "UNLICENSED",
   "type": "commonjs",
   "scripts": {
+    "scaling:up": "node scripts/run-scaling.cjs up",
+    "scaling:compare": "node scripts/run-scaling.cjs compare",
+    "scaling:verify": "node scripts/run-scaling.cjs verify",
+    "scaling:single": "node scripts/run-scaling.cjs single",
     "build": "nest build",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",

@@ -49,6 +49,9 @@ lerna-debug.log*
 .temp
 .tmp
 
+# Generated local scalability evidence
+/performance/scalability-results/
+
 # Runtime data
 pids
 *.pid

@@ -8,7 +8,16 @@ x-inventory-env: &inventory-env
   GRPC_BIND: 0.0.0.0:50051
   INVENTORY_PROTO_PATH: proto/inventory.proto
 
+x-jobs-env: &jobs-env
+  NODE_ENV: production
+  # Demo-only credentials on the local Docker network.
+  RABBITMQ_URL: amqp://ecommerce:local-demo-only@rabbitmq:5672
+  MAIL_HOST: mailpit
+  MAIL_PORT: 1025
+  MAIL_FROM: 'Scalable Store <no-reply@scalable-store.test>'
+
 x-main-env: &main-env
+  <<: *jobs-env
   NODE_ENV: production
   DB_HOST: postgres
   DB_PORT: 5432
@@ -25,6 +34,35 @@ x-main-env: &main-env
   PORT: 3000
 
 services:
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ecommerce
+      RABBITMQ_DEFAULT_PASS: local-demo-only
+    ports:
+      - '127.0.0.1:${RABBITMQ_PORT:-5672}:5672'
+      - '127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672'
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:latest
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit-data:/data
+    ports:
+      - '127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025'
+      - '127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025'
+    restart: unless-stopped
+
   redis:
     image: redis:8.8.4-alpine
     command: [redis-server, --save, '', --appendonly, 'no', --maxmemory, 128mb, --maxmemory-policy, allkeys-lru]
@@ -150,6 +188,8 @@ services:
       PRODUCT_CACHE_TTL_SECONDS: ${PRODUCT_CACHE_TTL_SECONDS:-60}
       DB_REPLICA_HOST: postgres-replica
       DB_REPLICA_PORT: 5432
+      WS_REDIS_ADAPTER: 'true'
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
     ports: ['127.0.0.1:${API_PORT:-3000}:3000']
     depends_on:
       main-migrate:
@@ -160,8 +200,25 @@ services:
         condition: service_healthy
       postgres-replica:
         condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    image: ecommerce-local
+    command: [node, dist/worker]
+    environment: *jobs-env
+    depends_on:
+      main-migrate:
+        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
     restart: unless-stopped
 
 volumes:
   postgres-data:
   postgres-replica-data:
+  rabbitmq-data:
+  mailpit-data:
