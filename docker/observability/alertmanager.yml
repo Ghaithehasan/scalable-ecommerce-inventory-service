@@ -1,0 +1,19 @@
+global:
+  smtp_smarthost: mailpit:1025
+  smtp_from: observability@scalable-store.test
+  smtp_require_tls: false
+
+route:
+  receiver: local-mailpit
+  group_by: [alertname]
+  group_wait: 5s
+  group_interval: 15s
+  repeat_interval: 5m
+
+receivers:
+  - name: local-mailpit
+    email_configs:
+      - to: demo-alerts@scalable-store.test
+        send_resolved: true
+        headers:
+          Subject: '[{{ .Status }}] {{ .GroupLabels.alertname }}'

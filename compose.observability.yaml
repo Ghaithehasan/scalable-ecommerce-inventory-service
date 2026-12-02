@@ -1,0 +1,64 @@
+# Use together with compose.local.yaml and compose.scaling.yaml.
+services:
+  api:
+    environment:
+      OBSERVABILITY_ENABLED: 'true'
+    expose: ['9464']
+
+  inventory:
+    environment:
+      OBSERVABILITY_ENABLED: 'true'
+
+  worker:
+    environment:
+      OBSERVABILITY_ENABLED: 'true'
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports: ['127.0.0.1:9090:9090']
+    volumes:
+      - ./docker/observability/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.30.0
+    ports: ['127.0.0.1:9093:9093']
+    volumes:
+      - ./docker/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: 'true'
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: 'true'
+      GF_SECURITY_ADMIN_PASSWORD: ${OBS_GRAFANA_ADMIN_PASSWORD:-local-grafana-demo-only}
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+    ports: ['127.0.0.1:3100:3000']
+    volumes:
+      - ./docker/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_started
+    restart: unless-stopped
+
+  k6-observability:
+    profiles: [tools]
+    image: grafana/k6:2.3.0
+    environment:
+      DEMO_EMAIL: ${SCALING_DEMO_EMAIL:-perf.v1.customer001@example.com}
+      DEMO_PASSWORD: ${SCALING_DEMO_PASSWORD:-LocalPerf2026!Demo}
+    volumes:
+      - ./scripts/observability-load.k6.mjs:/scripts/observability-load.k6.mjs:ro
+    command: [run, --quiet, --no-color, /scripts/observability-load.k6.mjs]
+
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:

@@ -1,0 +1,25 @@
+groups:
+  - name: ecommerce
+    rules:
+      - alert: OrderEmailQueueBacklog
+        expr: rabbitmq_detailed_queue_messages_ready{queue="orders.email"} > 5
+        for: 20s
+        labels:
+          severity: warning
+        annotations:
+          summary: More than five order e-mails are waiting
+          description: The orders.email queue has had more than five ready jobs for 20 seconds. Check the email workers and SMTP.
+
+      - alert: ApiHighFailureRatio
+        expr: |
+          (
+            sum(increase(app_http_requests_total{status_class="5xx"}[1m]))
+            / sum(increase(app_http_requests_total[1m]))
+          ) > 0.05
+          and sum(increase(app_http_requests_total[1m])) >= 10
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: More than five percent of API responses are 5xx
+          description: The 5xx share exceeded 5% for 15 seconds with at least ten HTTP requests in the preceding minute.

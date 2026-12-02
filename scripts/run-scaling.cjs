@@ -92,7 +92,20 @@ async function verifyWorkers() {
   await until(async () => {
     for (const id of workerIds) {
       const logs = await execute(['logs', '--since', since, id]);
-      assignments[names[id]] = orders.filter(order => (logs.stdout + logs.stderr).includes(`Sent confirmation for order ${order.number}`)).map(order => order.id);
+      const output = logs.stdout + '\n' + logs.stderr;
+      const sentOrders = new Set();
+      for (const line of output.split(/\r?\n/)) {
+        if (!line.startsWith('{')) continue;
+        try {
+          const entry = JSON.parse(line);
+          if (entry.event === 'worker.email.sent') sentOrders.add(entry.order_id);
+        } catch {
+          // Other process output is irrelevant to the delivery check.
+        }
+      }
+      assignments[names[id]] = orders
+        .filter(order => sentOrders.has(order.id) || output.includes(`Sent confirmation for order ${order.number}`))
+        .map(order => order.id);
     }
     return new Set(Object.values(assignments).flat()).size === orders.length;
   }, 'Email delivery by the three workers');

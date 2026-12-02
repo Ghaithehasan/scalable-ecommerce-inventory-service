@@ -51,6 +51,7 @@ lerna-debug.log*
 
 # Generated local scalability evidence
 /performance/scalability-results/
+/performance/observability-results/
 
 # Runtime data
 pids

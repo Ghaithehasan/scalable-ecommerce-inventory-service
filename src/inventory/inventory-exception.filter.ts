@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
 import { throwError } from 'rxjs';
+import { observabilityEnabled, observeRpc } from './inventory-observability';
 
 @Catch()
 export class InventoryExceptionFilter implements RpcExceptionFilter {
@@ -52,16 +53,20 @@ export class InventoryExceptionFilter implements RpcExceptionFilter {
         message: 'Inventory operation failed',
       };
     }
-    const input = host.switchToRpc().getData<{ reservationId?: unknown }>();
-    this.logger.warn({
-      event: 'inventory_rpc_failed',
-      reservationId:
-        typeof input?.reservationId === 'string'
-          ? input.reservationId.slice(0, 100)
-          : undefined,
-      grpcCode: response.code,
-      databaseCode,
-    });
+    if (observabilityEnabled) {
+      observeRpc(host, response.code);
+    } else {
+      const input = host.switchToRpc().getData<{ reservationId?: unknown }>();
+      this.logger.warn({
+        event: 'inventory_rpc_failed',
+        reservationId:
+          typeof input?.reservationId === 'string'
+            ? input.reservationId.slice(0, 100)
+            : undefined,
+        grpcCode: response.code,
+        databaseCode,
+      });
+    }
     return throwError(() => response);
   }
 }

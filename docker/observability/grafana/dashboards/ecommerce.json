@@ -1,0 +1,73 @@
+{
+  "uid": "ecommerce-observability",
+  "title": "E-Commerce Observability",
+  "description": "HTTP traffic across three NestJS replicas and the RabbitMQ order email queue",
+  "schemaVersion": 39,
+  "timezone": "browser",
+  "refresh": "5s",
+  "time": { "from": "now-5m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP requests by API replica",
+      "description": "Completed requests since each replica started. Docker health probes are excluded.",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "ecommerce-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (replica) (app_http_requests_total)",
+          "legendFormat": "{{replica}}"
+        }
+      ],
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"] } }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP latency · p95",
+      "description": "95th percentile of response times from all replicas during the preceding minute.",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "ecommerce-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ms", "decimals": 2 } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * histogram_quantile(0.95, sum by (le) (rate(app_http_request_duration_seconds_bucket[1m])))",
+          "legendFormat": "p95"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "HTTP 5xx response rate",
+      "description": "Server errors per second over the preceding minute.",
+      "gridPos": { "x": 0, "y": 9, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "ecommerce-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "reqps", "decimals": 2, "min": 0 } },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(app_http_requests_total{status_class=\"5xx\"}[1m])) or vector(0)",
+          "legendFormat": "HTTP 5xx/s"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "RabbitMQ · orders.email",
+      "description": "Jobs ready to be consumed and jobs delivered to workers awaiting an acknowledgement.",
+      "gridPos": { "x": 12, "y": 9, "w": 12, "h": 9 },
+      "datasource": { "type": "prometheus", "uid": "ecommerce-prometheus" },
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0, "min": 0 } },
+      "targets": [
+        { "refId": "A", "expr": "rabbitmq_detailed_queue_messages_ready{queue=\"orders.email\"}", "legendFormat": "Ready" },
+        { "refId": "B", "expr": "rabbitmq_detailed_queue_messages_unacked{queue=\"orders.email\"}", "legendFormat": "Unacked" }
+      ]
+    }
+  ]
+}
